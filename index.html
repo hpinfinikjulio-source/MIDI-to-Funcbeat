@@ -1,0 +1,773 @@
+  body {
+    font-family: monospace;
+    background: #1a1a1a;
+    color: #eee;
+    padding: 20px;
+  }
+  .container {
+    max-width: 800px;
+    margin: 0 auto;
+  }
+  textarea {
+    width: 100%;
+    height: 200px;
+    background: #2a2a2a;
+    color: #eee;
+    border: 1px solid #444;
+    padding: 10px;
+    font-family: monospace;
+  }
+  button {
+    background: #444;
+    color: #eee;
+    border: none;
+    padding: 10px 20px;
+    margin: 10px 0;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #555;
+  }
+  #output {
+    white-space: pre-wrap;
+    background: #2a2a2a;
+    padding: 10px;
+    margin-top: 10px;
+  }
+  .visualizer {
+    width: 100%;
+    height: 100px;
+    background: #2a2a2a;
+    margin: 10px 0;
+  }
+  .control-group {
+    margin: 10px 0;
+    padding: 10px;
+    background: #2a2a2a;
+    border-radius: 4px;
+  }
+  .track-controls {
+    margin: 5px 0;
+    padding: 5px;
+    border: 1px solid #444;
+  }
+  .version-badge {
+    background: #4CAF50;
+    color: white;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 0.8em;
+    margin-left: 8px;
+  }
+  .advanced-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+    margin: 10px 0;
+  }
+  .slider-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .preset-buttons {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 10px 0;
+  }
+  .preset-button {
+    background: #3a3a3a;
+    color: #eee;
+    border: 1px solid #555;
+    padding: 5px 15px;
+    border-radius: 15px;
+    cursor: pointer;
+  }
+  .preset-button:hover {
+    background: #4a4a4a;
+  }
+</style></head>
+<body>
+<div class="container">
+  <h1>MIDI to Funcbeat Converter v2.0 "Symphonic Summit"</h1>
+  <p>Upload a MIDI file to convert it to a funcbeat expression</p>
+  <p><small>Version 2.0.0 "Symphonic Summit" - Advanced MIDI processing with enhanced features</small></p>
+  
+  <input type="file" id="midiInput" accept=".mid,.midi">
+  <button onclick="convertMidi()">Convert</button>
+  
+  <div class="control-group">
+    <div id="trackControls"></div>
+    
+    <div>
+      <label for="waveform">Default Waveform:</label>
+      <select id="waveform">
+        <option value="default">Default (Complex)</option>
+        <option value="sine">Sine Wave</option>
+        <option value="square">Square Wave</option>
+        <option value="triangle">Triangle Wave</option>
+        <option value="sawtooth">Sawtooth Wave</option>
+      </select>
+    </div>
+    
+    <div>
+      <label for="useDecay">Use Decay:</label>
+      <input type="checkbox" id="useDecay" checked>
+    </div>
+    
+    <div>
+      <label for="decayRate">Decay Rate (0.0001 - 0.01):</label>
+      <input type="range" id="decayRate" min="0.0001" max="0.01" step="0.0001" value="0.0003">
+      <span id="decayValue">0.0003</span>
+    </div>
+    
+    <div>
+      <label for="useInstruments">Use Instrument-Specific Settings:</label>
+      <input type="checkbox" id="useInstruments" checked>
+    </div>
+
+    <div>
+      <label for="loopMidi">Loop MIDI:</label>
+      <input type="checkbox" id="loopMidi" checked>
+    </div>
+  </div>
+
+  <div class="advanced-controls">
+    <div class="slider-group">
+      <label for="masterVolume">Master Volume:</label>
+      <input type="range" id="masterVolume" min="0" max="200" value="100" step="1">
+      <span id="masterVolumeValue">100%</span>
+    </div>
+    
+    <div class="slider-group">
+      <label for="tempoMultiplier">Tempo Multiplier:</label>
+      <input type="range" id="tempoMultiplier" min="0.25" max="4" value="1" step="0.25">
+      <span id="tempoMultiplierValue">1x</span>
+    </div>
+    
+    <div class="slider-group">
+      <label for="harmonicRichness">Harmonic Richness:</label>
+      <input type="range" id="harmonicRichness" min="1" max="8" value="4" step="1">
+      <span id="harmonicRichnessValue">4</span>
+    </div>
+  </div>
+  
+  <div class="preset-buttons">
+    <button class="preset-button" onclick="applyPreset('classic')">Classic</button>
+    <button class="preset-button" onclick="applyPreset('modern')">Modern</button>
+    <button class="preset-button" onclick="applyPreset('retro')">Retro</button>
+    <button class="preset-button" onclick="applyPreset('orchestral')">Orchestral</button>
+  </div>
+  
+  <div class="visualizer">
+    <canvas id="visualizer"></canvas>
+  </div>
+  
+  <textarea id="output" readonly></textarea>
+  <button onclick="copyOutput()">Copy Output</button>
+  
+  <div id="preview">
+    <button onclick="previewBytebeat()">Preview (Warning: May be loud!)</button>
+    <button onclick="stopPreview()">Stop Preview</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tonejs/midi"></script>
+<script>
+let audioContext;
+let previewNode;
+let currentMidi = null;
+
+const BASE_FREQUENCIES = {
+  'C': 16.35 * 2, 'C#': 17.32 * 2, 'D': 18.35 * 2, 'D#': 19.45 * 2, 'E': 20.60 * 2, 
+  'F': 21.83 * 2, 'F#': 23.12 * 2, 'G': 24.50 * 2, 'G#': 25.96 * 2, 'A': 27.50 * 2, 
+  'A#': 29.14 * 2, 'B': 30.87 * 2
+};
+
+const INSTRUMENTS = {
+  piano: {
+    name: "Piano",
+    waveform: "default",
+    harmonics: [1, 0.6, 0.3, 0.15]
+  },
+  organ: {
+    name: "Organ",
+    waveform: "sine",
+    harmonics: [1, 0.8, 0.8, 0.5]
+  },
+  bass: {
+    name: "Bass",
+    waveform: "sawtooth",
+    harmonics: [1.2, 0.4, 0.1]
+  },
+  strings: {
+    name: "Strings",
+    waveform: "triangle",
+    harmonics: [0.8, 0.5, 0.3, 0.2, 0.1]
+  },
+  flute: {
+    name: "Flute",
+    waveform: "sine",
+    harmonics: [0.9, 0.15, 0.05]
+  },
+  brass: {
+    name: "Brass",
+    waveform: "sawtooth",
+    harmonics: [0.9, 0.7, 0.5, 0.3]
+  },
+  bell: {
+    name: "Bell",
+    waveform: "sine",
+    harmonics: [1, 0.1, 0.4, 0.3, 0.1]
+  },
+  synth: {
+    name: "Synth Lead",
+    waveform: "sawtooth",
+    harmonics: [0.8, 0.4, 0.3, 0.2, 0.1]
+  },
+  pad: {
+    name: "Pad",
+    waveform: "sine",
+    harmonics: [0.7, 0.5, 0.3, 0.2]
+  },
+  guitar: {
+    name: "Guitar",
+    waveform: "triangle",
+    harmonics: [0.9, 0.5, 0.25, 0.1, 0.05]
+  },
+  kick: {
+    name: "Kick Drum",
+    waveform: "percussion",
+    type: "kick",
+    frequency: 100,
+    decay: 0.12
+  },
+  snare: {
+    name: "Snare Drum", 
+    waveform: "percussion",
+    type: "snare",
+    frequency: 200,
+    decay: 0.06,
+    noise: true
+  },
+  hihat: {
+    name: "Hi-Hat",
+    waveform: "percussion",
+    type: "hihat", 
+    frequency: 10000,
+    decay: 0.03,
+    noise: true
+  },
+  tom: {
+    name: "Tom Drum",
+    waveform: "percussion",
+    type: "tom",
+    frequency: 160,
+    decay: 0.1
+  },
+  cymbal: {
+    name: "Cymbal",
+    waveform: "percussion",
+    type: "cymbal",
+    frequency: 6000,
+    decay: 0.2,
+    noise: true
+  }
+};
+
+function getMidiInstrumentMapping(programNumber) {
+  if (programNumber >= 0 && programNumber <= 7) return 'piano'; 
+  if (programNumber >= 8 && programNumber <= 15) return 'bell'; 
+  if (programNumber >= 16 && programNumber <= 23) return 'organ'; 
+  if (programNumber >= 24 && programNumber <= 31) return 'guitar'; 
+  if (programNumber >= 32 && programNumber <= 39) return 'bass'; 
+  if (programNumber >= 40 && programNumber <= 47) return 'strings'; 
+  if (programNumber >= 48 && programNumber <= 55) return 'strings'; 
+  if (programNumber >= 56 && programNumber <= 63) return 'brass'; 
+  if (programNumber >= 64 && programNumber <= 71) return 'flute'; 
+  if (programNumber >= 72 && programNumber <= 79) return 'flute'; 
+  if (programNumber >= 80 && programNumber <= 87) return 'synth'; 
+  if (programNumber >= 88 && programNumber <= 95) return 'pad'; 
+  if (programNumber >= 96 && programNumber <= 103) return 'synth'; 
+  if (programNumber >= 104 && programNumber <= 111) return 'synth'; 
+  if (programNumber >= 112 && programNumber <= 119) return 'percussion'; 
+  if (programNumber >= 120 && programNumber <= 127) return 'synth'; 
+  return 'piano'; 
+}
+
+document.getElementById('decayRate').addEventListener('input', (e) => {
+  document.getElementById('decayValue').textContent = e.target.value;
+});
+
+document.getElementById('masterVolume').addEventListener('input', (e) => {
+  document.getElementById('masterVolumeValue').textContent = e.target.value + '%';
+  if (currentMidi) convertMidi();
+});
+
+document.getElementById('tempoMultiplier').addEventListener('input', (e) => {
+  document.getElementById('tempoMultiplierValue').textContent = e.target.value + 'x';
+  if (currentMidi) convertMidi();
+});
+
+document.getElementById('harmonicRichness').addEventListener('input', (e) => {
+  document.getElementById('harmonicRichnessValue').textContent = e.target.value;
+  if (currentMidi) convertMidi();
+});
+
+function getWaveformExpression(freq, t, instrument) {
+  const useInstruments = document.getElementById('useInstruments').checked;
+  const waveform = useInstruments && instrument?.waveform 
+    ? instrument.waveform 
+    : document.getElementById('waveform').value;
+  
+  const normalized = `(t*${freq.toFixed(2)}/32000*6.28318)`;
+  
+  if (waveform === 'percussion') {
+    switch(instrument.type) {
+      case 'kick':
+        return `(Math.sin(${t}*800/32000*6.28318 + Math.exp(-0.002*${t}))*Math.exp(-0.004*${t})*16)`;
+      case 'snare':
+        return `((Math.random()*6-1)*3 + Math.sin(${t}*180/32000*6.28318))*Math.exp(-0.005*${t})*3.5`;
+      case 'hihat':
+        return `(Math.random()*6-1)*Math.exp(-0.07*${t})*3`;
+      case 'tom':
+        return `(Math.sin(${t}*100/32000*6.28318)*Math.exp(-0.005*${t})*3.5)`;
+      case 'cymbal':
+        return `(Math.random()*6-1)*Math.exp(-0.003*${t})*3`;
+      default:
+        return `Math.sin(${normalized})*2`;
+    }
+  }
+  
+  switch(waveform) {
+    case 'sine':
+      if (useInstruments && instrument?.harmonics) {
+        return instrument.harmonics.map((h, i) => 
+          `(${h*3.0}*Math.sin(${normalized}*${i+1}))`
+        ).join('+');
+      }
+      return `Math.sin(${normalized})*3.0`;
+    case 'square':
+      return `Math.sign(Math.sin(${normalized}))*3.0`;
+    case 'triangle':
+      return `Math.asin(Math.sin(${normalized}))*2.0`;
+    case 'sawtooth':
+      return `((${normalized} % 6.28318) / 3.14159 - 1)*3.0`;
+    default:
+      if (useInstruments && instrument?.harmonics) {
+        return instrument.harmonics.map((h, i) => 
+          `(${h*3.0}*Math.sin(${normalized}*${i+1}))`
+        ).join('+');
+      }
+      return `(Math.sin(${normalized})*3.0 + Math.sin(${normalized}*2)*1.5 + Math.sin(${normalized}*4)*0.75)`;
+  }
+}
+
+function midiNoteToFreq(note) {
+  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const octave = Math.floor(note / 12) - 1;
+  const noteName = noteNames[note % 12];
+  const baseFreq = BASE_FREQUENCIES[noteName];
+  return baseFreq * Math.pow(2, octave);
+}
+
+function createTrackControls(midi) {
+  const container = document.getElementById('trackControls');
+  container.innerHTML = '';
+  
+  midi.tracks.forEach((track, index) => {
+    const trackDiv = document.createElement('div');
+    trackDiv.className = 'track-controls';
+    
+    let defaultInstrument = 'piano';
+    
+    if (track.channel === 9) {
+      defaultInstrument = 'kick';
+    } else if (track.instrument && track.instrument.number !== undefined) {
+      defaultInstrument = getMidiInstrumentMapping(track.instrument.number);
+    }
+    
+    const trackName = track.name || `Track ${index + 1}`;
+    trackDiv.innerHTML = `
+      <div>
+        <strong>${trackName}</strong>
+        <select id="instrument-${index}">
+          ${Object.entries(INSTRUMENTS).map(([key, inst]) => 
+            `<option value="${key}" ${key === defaultInstrument ? 'selected' : ''}>${inst.name}</option>`
+          ).join('')}
+        </select>
+      </div>
+    `;
+    
+    container.appendChild(trackDiv);
+  });
+}
+
+function parseMidi(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const midi = new Midi(e.target.result);
+      currentMidi = midi;
+      
+      // Add BPM and time signature analysis
+      try {
+        // Get BPM from tempo events
+        let bpm = 120; // Default BPM
+        if (midi.header.tempos && midi.header.tempos.length > 0) {
+          bpm = midi.header.tempos[0].bpm;
+        }
+        
+        // Get time signature
+        let timeSignature = "4/4"; // Default time signature
+        if (midi.header.timeSignatures && midi.header.timeSignatures.length > 0) {
+          const ts = midi.header.timeSignatures[0];
+          timeSignature = `${ts.timeSignature[0]}/${ts.timeSignature[1]}`;
+        }
+
+        // Calculate total beats
+        const totalBeats = Math.ceil(midi.duration * (bpm / 60));
+        
+        console.log(`MIDI Analysis:`);
+        console.log(`- BPM: ${bpm}`);
+        console.log(`- Time Signature: ${timeSignature}`);
+        console.log(`- Duration: ${midi.duration.toFixed(2)} seconds`);
+        console.log(`- Total Beats: ${totalBeats}`);
+        console.log(`- PPQ (Pulses Per Quarter Note): ${midi.header.ppq}`);
+        
+        // Log track information
+        midi.tracks.forEach((track, index) => {
+          const noteCount = track.notes.length;
+          console.log(`Track ${index + 1}: ${track.name || 'Unnamed'}`);
+          console.log(`- Notes: ${noteCount}`);
+          console.log(`- Channel: ${track.channel}`);
+          console.log(`- Instrument: ${track.instrument?.name || 'None'}`);
+        });
+
+      } catch (err) {
+        console.error('Error analyzing MIDI file:', err);
+        throw new Error('Failed to analyze MIDI timing information');
+      }
+
+      // Continue with existing code...
+      
+      midi.tracks.forEach((track, index) => {
+        console.log(`Track ${index + 1}:`, {
+          name: track.name,
+          channel: track.channel,
+          instrumentNumber: track.instrument?.number,
+          instrumentName: track.instrument?.name
+        });
+      });
+      
+      createTrackControls(midi);
+      
+      const notes = [];
+      midi.tracks.forEach((track, trackIndex) => {
+        track.notes.forEach(note => {
+          notes.push({
+            time: note.time,
+            duration: note.duration,
+            note: note.midi,
+            velocity: note.velocity,
+            trackIndex
+          });
+        });
+      });
+      
+      notes.sort((a, b) => a.time - b.time);
+      resolve(generateFuncbeatExpression(notes));
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function generateFuncbeatExpression(notes) {
+  const masterVolume = document.getElementById('masterVolume').value / 100;
+  const tempoMultiplier = parseFloat(document.getElementById('tempoMultiplier').value);
+  const harmonicRichness = parseInt(document.getElementById('harmonicRichness').value);
+  
+  // Calculate total samples based on the last note's end time
+  const totalSamples = Math.ceil(notes.reduce((max, note) => 
+    Math.max(max, (note.time + note.duration) * 32000 / tempoMultiplier), 0));
+  
+  // Add BPM information as a comment in the generated code
+  let headerComment = '';
+  if (currentMidi) {
+    const bpm = currentMidi.header.tempos?.[0]?.bpm || 120;
+    const timeSignature = currentMidi.header.timeSignatures?.[0]?.timeSignature || [4, 4];
+    const totalBeats = Math.ceil(currentMidi.duration * (bpm / 60));
+    
+    headerComment = `// MIDI Information:
+// BPM: ${bpm}
+// Time Signature: ${timeSignature[0]}/${timeSignature[1]}
+// Duration: ${currentMidi.duration.toFixed(2)} seconds
+// Total Beats: ${totalBeats}
+// Total Samples: ${totalSamples}
+// Tracks: ${currentMidi.tracks.length}
+
+`;
+  }
+  
+  let expression = headerComment;
+  
+  expression += 'return t => {\n\n';
+  
+  // Add initialization code
+  expression += 't = t * 32000;\n\n';
+  
+  // Add looping logic if enabled
+  if (document.getElementById('loopMidi').checked) {
+    expression += `t = t % ${totalSamples};\n`;
+  }
+  
+  // Initialize output variable
+  expression += 'let output = 0;\n';
+  
+  // Generate notes with explicit start AND end time checks
+  notes.forEach((note, i) => {
+    const instrumentSelect = document.getElementById(`instrument-${note.trackIndex}`);
+    const selectedInstrument = INSTRUMENTS[instrumentSelect?.value || 'piano'];
+    
+    const freq = midiNoteToFreq(note.note);
+    const start = Math.floor(note.time * 32000);
+    const end = Math.floor((note.time + note.duration) * 32000);
+    
+    if (selectedInstrument.waveform === 'percussion') {
+      // For percussion, use a strict time window to prevent bleeding
+      const waveform = getWaveformExpression(freq, `(t-${start})`, selectedInstrument);
+      expression += `if(t>=${start} && t<${start + 16000}) output += ${waveform}*${note.velocity};\n`;
+    } else {
+      // For melodic instruments, use precise start and end times
+      const waveform = getWaveformExpression(freq, 't', selectedInstrument);
+      const decay = document.getElementById('useDecay').checked ? 
+        `*Math.max(0,Math.exp(-${document.getElementById('decayRate').value}*(t-${start})))` : '';
+      
+      // Add explicit start AND end time check
+      expression += `if(t>=${start} && t<${end}) output += (${waveform}${decay}*${note.velocity});\n`;
+    }
+  });
+  
+  // Add return statement
+  expression += `return output * ${masterVolume}/50\n}`;
+  
+  return expression;
+}
+
+function copyOutput() {
+  const outputArea = document.getElementById('output');
+  outputArea.select();
+  document.execCommand('copy');
+}
+
+function previewBytebeat() {
+  if (!audioContext) {
+    audioContext = new AudioContext();
+  }
+  
+  const outputArea = document.getElementById('output');
+  let expression = outputArea.value;
+  
+  if (!expression) return;
+  
+  stopPreview();
+  
+  try {
+    const func = new Function(expression)();
+    previewNode = audioContext.createScriptProcessor(4096, 1, 1);
+    let t = 0;
+    
+    previewNode.onaudioprocess = (e) => {
+      const output = e.outputBuffer.getChannelData(0);
+      for (let i = 0; i < output.length; i++) {
+        output[i] = func(t++, 32000);
+      }
+    };
+    
+    previewNode.connect(audioContext.destination);
+  } catch (error) {
+    console.error(error);
+    alert('Error previewing funcbeat');
+  }
+}
+
+function stopPreview() {
+  if (previewNode) {
+    previewNode.disconnect();
+    previewNode = null;
+  }
+}
+
+async function convertMidi() {
+  const fileInput = document.getElementById('midiInput');
+  const outputArea = document.getElementById('output');
+  
+  if (fileInput.files.length === 0) {
+    console.error('No MIDI file selected');
+    alert('Please select a MIDI file');
+    return;
+  }
+  
+  try {
+    const expression = await parseMidi(fileInput.files[0]);
+    outputArea.value = expression;
+    visualizeExpression(expression);
+  } catch (error) {
+    console.error('MIDI Conversion Error:', error);
+    alert(`Error converting MIDI file: ${error.message}`);
+    outputArea.value = `// Error converting MIDI file:\n// ${error.message}`;
+  }
+}
+
+function visualizeExpression(expression) {
+  const canvas = document.getElementById('visualizer');
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width = canvas.parentElement.clientWidth;
+  const height = canvas.height = 100;
+  
+  ctx.fillStyle = '#2a2a2a';
+  ctx.fillRect(0, 0, width, height);
+  
+  try {
+    const func = new Function(expression)();
+    ctx.strokeStyle = '#4CAF50';
+    ctx.beginPath();
+    
+    for (let x = 0; x < width; x++) {
+      const t = x * 10;
+      const y = height/2 - func(t, 32000) * height/2;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    
+    ctx.stroke();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+document.getElementById('trackControls').addEventListener('change', (e) => {
+  if (e.target.id.startsWith('instrument-') && currentMidi) {
+    const notes = [];
+    currentMidi.tracks.forEach((track, trackIndex) => {
+      track.notes.forEach(note => {
+        notes.push({
+          time: note.time,
+          duration: note.duration,
+          note: note.midi,
+          velocity: note.velocity,
+          trackIndex
+        });
+      });
+    });
+    
+    const expression = generateFuncbeatExpression(notes);
+    document.getElementById('output').value = expression;
+    visualizeExpression(expression);
+  }
+});
+
+document.getElementById('useInstruments').addEventListener('change', () => {
+  if (currentMidi) {
+    const notes = [];
+    currentMidi.tracks.forEach((track, trackIndex) => {
+      track.notes.forEach(note => {
+        notes.push({
+          time: note.time,
+          duration: note.duration,
+          note: note.midi,
+          velocity: note.velocity,
+          trackIndex
+        });
+      });
+    });
+    
+    const expression = generateFuncbeatExpression(notes);
+    document.getElementById('output').value = expression;
+    visualizeExpression(expression);
+  }
+});
+
+document.getElementById('loopMidi').addEventListener('change', () => {
+  if (currentMidi) {
+    const notes = [];
+    currentMidi.tracks.forEach((track, trackIndex) => {
+      track.notes.forEach(note => {
+        notes.push({
+          time: note.time,
+          duration: note.duration,
+          note: note.midi,
+          velocity: note.velocity,
+          trackIndex
+        });
+      });
+    });
+    
+    const expression = generateFuncbeatExpression(notes);
+    document.getElementById('output').value = expression;
+    visualizeExpression(expression);
+  }
+});
+
+function applyPreset(preset) {
+  const presets = {
+    classic: {
+      volume: 100,
+      tempo: 1,
+      harmonics: 4,
+      waveform: 'default',
+      decay: true,
+      decayRate: 0.0003
+    },
+    modern: {
+      volume: 120,
+      tempo: 1.25,
+      harmonics: 6,
+      waveform: 'sawtooth',
+      decay: true,
+      decayRate: 0.0005
+    },
+    retro: {
+      volume: 80,
+      tempo: 0.75,
+      harmonics: 2,
+      waveform: 'square',
+      decay: false,
+      decayRate: 0.0002
+    },
+    orchestral: {
+      volume: 140,
+      tempo: 1,
+      harmonics: 8,
+      waveform: 'sine',
+      decay: true,
+      decayRate: 0.0004
+    }
+  };
+  
+  const p = presets[preset];
+  document.getElementById('masterVolume').value = p.volume;
+  document.getElementById('tempoMultiplier').value = p.tempo;
+  document.getElementById('harmonicRichness').value = p.harmonics;
+  document.getElementById('waveform').value = p.waveform;
+  document.getElementById('useDecay').checked = p.decay;
+  document.getElementById('decayRate').value = p.decayRate;
+  
+  // Update displays
+  document.getElementById('masterVolumeValue').textContent = p.volume + '%';
+  document.getElementById('tempoMultiplierValue').textContent = p.tempo + 'x';
+  document.getElementById('harmonicRichnessValue').textContent = p.harmonics;
+  document.getElementById('decayValue').textContent = p.decayRate;
+  
+  // Regenerate if MIDI is loaded
+  if (currentMidi) {
+    convertMidi();
+  }
+}
+</script>
+</body></html>
